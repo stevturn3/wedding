@@ -188,7 +188,7 @@ $(document).ready(function () {
 
 
     /********************** RSVP **********************/
-    var inviteKey = '', guests = [], current = 0;
+    var inviteKey = '';
 
     // Sends one request to the Google script. onError gets a message to show the guest.
     function callScript(data, onSuccess, onError) {
@@ -217,33 +217,46 @@ $(document).ready(function () {
         $(form).find('button').prop('disabled', busy);
     }
 
-    function showGuest() {
-        var guest = guests[current];
-        $('#guest-form')[0].reset();
-        $('#forward-form')[0].reset();
-        $('#guest-alert').html('');
-        $('#guest-step').text('Guest ' + (current + 1) + ' of ' + guests.length).toggle(guests.length > 1);
-        $('#guest-name, .guest-first').text(guest.name);
-        $('#guest-replied').toggle(guest.replied);
-        // The first guest is the person filling this in, so they give their own email
-        $('#guest-modal .only-you').toggle(current === 0);
-        $('#guest-email').prop('required', current === 0);
-        $('#forward-form').toggle(current !== 0);
-        $('#guest-modal').scrollTop(0);
+    function answerSelect(field, label, guest, required) {
+        return $('<select class="guest-field">')
+            .attr({name: field, 'aria-label': label + ' for ' + guest.name})
+            .prop('required', required)
+            .append($('<option value="">').text(label + '?' + (required ? ' *' : '')),
+                $('<option value="Yes">').text(label + ': Yes'), $('<option value="No">').text(label + ': No'));
     }
 
-    function nextGuest() {
-        current++;
-        if (current < guests.length) {
-            showGuest();
-        } else {
-            $('#guest-modal').one('hidden.bs.modal', function () {
-                $('#rsvp-modal').modal('show');
-            }).modal('hide');
+    // One row per guest. The first one is the person filling this in, so their answers are required.
+    function guestRow(guest, isYou) {
+        var row = $('<div class="guest-row">').data('name', guest.name);
+        var name = $('<div class="guest-name">').text(guest.name);
+        if (guest.replied) {
+            name.append('<small>Already replied. New answers replace the old ones.</small>');
         }
+        row.append(name,
+            answerSelect('reception', 'Reception', guest, isYou),
+            answerSelect('wedding', 'Wedding', guest, isYou),
+            $('<input class="guest-field" name="dietary" maxlength="500" placeholder="Dietary restrictions">')
+                .attr('aria-label', 'Dietary restrictions for ' + guest.name));
+        if (isYou) {
+            row.append('<div class="guest-spacer">');
+        } else {
+            row.append($('<input class="guest-field" type="email" name="email" placeholder="Or email them">')
+                .attr('aria-label', 'Email the invite to ' + guest.name));
+            // Either answer for this guest or email them: an email turns the answers off,
+            // and once one answer is given the other is required too
+            row.on('input change', function () {
+                var emailing = !!$.trim(row.find('[name=email]').val());
+                var answers = row.find('select, [name=dietary]').prop('disabled', emailing);
+                var started = !emailing && answers.filter(function () {
+                    return !!$.trim(this.value);
+                }).length > 0;
+                row.find('select').prop('required', started);
+            });
+        }
+        return row;
     }
 
-    // Step 1: look up the invite, then open a popup for each guest on it (or only for onlyName)
+    // Step 1: look up the invite, then show everyone on it (or only onlyName)
     function lookup(onlyName) {
         var form = $('#rsvp-form');
         inviteKey = $.trim($('#invite_key').val());
@@ -251,13 +264,16 @@ $(document).ready(function () {
         setBusy(form, true);
         callScript({action: 'lookup', key: inviteKey}, function (res) {
             setBusy(form, false);
-            $('#alert-wrapper').html('');
+            $('#alert-wrapper, #guest-alert').html('');
             var only = $.grep(res.guests, function (g) {
                 return g.name === onlyName;
             });
-            guests = only.length ? only : res.guests;
-            current = 0;
-            showGuest();
+            var guests = only.length ? only : res.guests;
+            $('#guest-form')[0].reset();
+            $('#email-hint').toggle(guests.length > 1);
+            $('#guest-rows').empty().append($.map(guests, function (g, i) {
+                return guestRow(g, i === 0);
+            }));
             $('#guest-modal').modal('show');
         }, function (msg) {
             setBusy(form, false);
@@ -270,24 +286,47 @@ $(document).ready(function () {
         lookup();
     });
 
-    // Step 2: save this guest's answer, or email them the invite
-    $('#guest-form, #forward-form').on('submit', function (e) {
+    // Step 2: send everything at once. Guests left blank are skipped.
+    $('#guest-form').on('submit', function (e) {
         e.preventDefault();
-        var forms = $('#guest-form, #forward-form');
-        var action = this.id === 'guest-form' ? 'rsvp' : 'forward';
-        var data = $(this).serialize() + '&' + $.param({action: action, key: inviteKey, guest: guests[current].name});
-        showAlert('#guest-alert', 'info', action === 'rsvp' ? 'Saving...' : 'Sending...');
-        setBusy(forms, true);
-        callScript(data, function () {
-            setBusy(forms, false);
-            nextGuest();
+        var form = $(this), answers = [];
+        $('#guest-rows .guest-row').each(function (i) {
+            var row = $(this), answer = {name: row.data('name')};
+            var email = $.trim(row.find('[name=email]').val());
+            if (email) {
+                answer.email = email;
+            } else if (row.find('[name=wedding]').val()) {
+                $.each(['reception', 'wedding', 'dietary'], function (_, field) {
+                    answer[field] = row.find('[name=' + field + ']').val();
+                });
+                if (i === 0) {
+                    answer.extras = form.find('[name=extras]').val();
+                }
+            } else {
+                return;
+            }
+            answers.push(answer);
+        });
+
+        showAlert('#guest-alert', 'info', 'Just a sec! We are saving your RSVP.');
+        setBusy(form, true);
+        callScript({action: 'submit', key: inviteKey, answers: JSON.stringify(answers)}, function (res) {
+            setBusy(form, false);
+            $('#not-sent').html('');
+            if (res.notSent && res.notSent.length) {
+                showAlert('#not-sent', 'warning', "Your RSVP is saved, but we couldn't email the invite to " +
+                    res.notSent.join(', ') + '. Please share your invite key with them instead.');
+            }
+            $('#guest-modal').one('hidden.bs.modal', function () {
+                $('#rsvp-modal').modal('show');
+            }).modal('hide');
         }, function (msg) {
-            setBusy(forms, false);
+            setBusy(form, false);
             showAlert('#guest-alert', 'danger', msg);
         });
     });
 
-    // Links in emailed invites fill in the key and open only that guest's popup
+    // Links in emailed invites fill in the key and show only that guest
     function urlParam(name) {
         var match = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search);
         try {

@@ -12,7 +12,8 @@
 
 const SITE_URL = 'https://stevturn3.github.io/wedding/';
 const COUPLE = 'Lorem & Ipsum';
-const MAX_EMAILS_PER_GUEST = 3; // forwarded invites per guest, per 6 hours
+const MAX_EMAILS_PER_GUEST = 3; // emailed invites per guest, per 6 hours
+const TEST_EMAIL = ''; // put your own address here to use sendTestEmail
 
 // Run this once from the editor. It checks your tabs and asks for the permissions the script needs.
 function checkSetup() {
@@ -26,6 +27,13 @@ function checkSetup() {
   tab_('rsvp');
   console.log(invites.length + ' invitations, ' + invites.reduce((n, inv) => n + inv.guests.length, 0) + ' guests.');
   console.log('Emails you can still send today: ' + MailApp.getRemainingDailyQuota());
+}
+
+// Run this from the editor to check that emails work. Any problem shows up in the log.
+function sendTestEmail() {
+  if (!TEST_EMAIL) throw new Error('Put your address in TEST_EMAIL near the top of this file first.');
+  MailApp.sendEmail({to: TEST_EMAIL, name: COUPLE, subject: 'Wedding site test', body: 'Emails from the wedding site work.'});
+  console.log('Sent to ' + TEST_EMAIL + '. Emails left today: ' + MailApp.getRemainingDailyQuota());
 }
 
 function doPost(e) {
@@ -55,61 +63,106 @@ function handle_(p) {
     };
   }
 
-  // A key can only be used for guests on the same invitation
-  const name = invite.guests.find(n => n === p.guest);
-  if (!name) return fail_("That guest isn't on this invitation.");
-  if (p.action === 'rsvp') return saveRsvp_(invite, name, p);
-  if (p.action === 'forward') return forward_(invite, name, p);
+  if (p.action === 'submit') return submit_(invite, p);
   return fail_('Unknown request.');
 }
 
-function saveRsvp_(invite, name, p) {
+// p.answers is a JSON list with one entry per guest who was filled in:
+//   {name, reception, wedding, dietary, extras}  to save an answer, or  {name, email}  to email them the invite
+function submit_(invite, p) {
+  const answers = JSON.parse(p.answers);
+  if (!Array.isArray(answers) || !answers.length) return fail_('Please fill in at least one guest.');
   const yesNo = v => v === 'Yes' || v === 'No';
-  if (!yesNo(p.wedding) || !yesNo(p.reception)) return fail_('Please answer for both the wedding and the reception.');
-  const email = String(p.email || '').trim();
-  if (email && !isEmail_(email)) return fail_('Please enter a valid email address.');
-  const extras = Math.min(4, Math.max(0, parseInt(p.extras, 10) || 0));
-  writeRsvp_(invite, name, [email, extras, p.reception, p.wedding, String(p.dietary || '').slice(0, 500)], true);
-  return {result: 'success'};
-}
+  const seen = {}, saves = [], emails = [];
 
-function forward_(invite, name, p) {
-  const email = String(p.email || '').trim();
-  if (!isEmail_(email)) return fail_('Please enter a valid email address.');
-  const cache = CacheService.getScriptCache();
-  const cacheKey = 'fwd_' + canon_(invite.key + name).slice(0, 200);
-  const sent = Number(cache.get(cacheKey)) || 0;
-  if (sent >= MAX_EMAILS_PER_GUEST || MailApp.getRemainingDailyQuota() < 1) {
-    return fail_("We can't send more emails right now. Please try again later.");
+  // Check everything first, so a mistake never leaves the RSVP half saved
+  for (const a of answers) {
+    // A key can only be used for guests on the same invitation
+    if (!invite.guests.includes(a.name) || seen[a.name]) return fail_("That guest isn't on this invitation.");
+    seen[a.name] = true;
+    const email = String(a.email || '').trim();
+    if (email) {
+      if (!isEmail_(email)) return fail_('Please enter a valid email address for ' + a.name + '.');
+      emails.push({name: a.name, email: email});
+    } else {
+      if (!yesNo(a.wedding) || !yesNo(a.reception)) {
+        return fail_('Please answer both the reception and the wedding for ' + a.name + '.');
+      }
+      const extras = Math.min(4, Math.max(0, parseInt(a.extras, 10) || 0));
+      saves.push({name: a.name, isAnswer: true,
+        fields: ['', extras, a.reception, a.wedding, String(a.dietary || '').slice(0, 500)]});
+    }
   }
-  cache.put(cacheKey, String(sent + 1), 21600);
 
-  MailApp.sendEmail({
-    to: email,
-    name: COUPLE,
-    subject: "You're invited: " + COUPLE + "'s wedding",
-    body: 'Hi ' + name + ',\n\n' +
-      invite.guests[0] + ' passed along your invitation to ' + COUPLE + "'s wedding on August 20, 2027.\n\n" +
-      'Please RSVP here:\n' + SITE_URL + '?invite=' + encodeURIComponent(invite.key) +
-      '&guest=' + encodeURIComponent(name) + '#rsvp\n'
-  });
-  writeRsvp_(invite, name, [email, '', 'Invite emailed', 'Invite emailed', ''], false);
-  return {result: 'success'};
+  writeRsvps_(invite, saves);
+  const sent = [], notSent = [];
+  emails.forEach(m => (emailInvite_(invite, m) ? sent : notSent).push(m));
+  writeRsvps_(invite, sent.map(m => ({name: m.name, isAnswer: false,
+    fields: [m.email, '', 'Invite emailed', 'Invite emailed', '']})));
+
+  // When the key owner replies, list everyone else who has no row yet as "No Response"
+  if (seen[invite.guests[0]]) {
+    writeRsvps_(invite, invite.guests.map(name => ({name: name, isAnswer: false, onlyIfNew: true,
+      fields: ['', '', 'No Response', 'No Response', '']})));
+  }
+  return {result: 'success', notSent: notSent.map(m => m.name)};
 }
 
-// Each guest has one row. A new answer replaces the old one, but "Invite emailed" never replaces an answer.
-function writeRsvp_(invite, name, fields, isAnswer) {
+function emailInvite_(invite, m) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const cacheKey = 'fwd_' + canon_(invite.key + m.name).slice(0, 200);
+    const count = Number(cache.get(cacheKey)) || 0;
+    if (count >= MAX_EMAILS_PER_GUEST) throw new Error('Limit reached for this guest');
+    MailApp.sendEmail({
+      to: m.email,
+      name: COUPLE,
+      subject: "You're invited: " + COUPLE + "'s wedding",
+      body: 'Hi ' + m.name + ',\n\n' +
+        invite.guests[0] + ' passed along your invitation to ' + COUPLE + "'s wedding on August 20, 2027.\n\n" +
+        'Please RSVP here:\n' + SITE_URL + '?invite=' + encodeURIComponent(invite.key) +
+        '&guest=' + encodeURIComponent(m.name) + '#rsvp\n'
+    });
+    cache.put(cacheKey, String(count + 1), 21600);
+    return true;
+  } catch (err) {
+    console.error('Email to ' + m.name + ' failed: ' + err);
+    return false;
+  }
+}
+
+// Each guest has one row. A new answer replaces the old one, but "Invite emailed" never replaces
+// an answer, and "No Response" never replaces anything.
+function writeRsvps_(invite, items) {
+  if (!items.length) return;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const sheet = tab_('rsvp');
-    const tag = tag_(invite, name);
-    const old = readRsvps_().find(r => r.tag === tag);
-    if (old && old.answered && !isAnswer) return;
-    const row = old ? old.row : sheet.getLastRow() + 1;
-    if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
-    sheet.getRange(row, 1, 1, 7).setValues([[new Date(), clean_(name)].concat(fields.map(clean_))]);
-    sheet.getRange(row, 2).setNote(tag);
+    const old = {};
+    readRsvps_().forEach(r => { old[r.tag] = r; });
+    const newRows = [], newNotes = [];
+    items.forEach(item => {
+      const tag = tag_(invite, item.name);
+      const prev = old[tag];
+      if (prev && (item.onlyIfNew || (prev.answered && !item.isAnswer))) return;
+      const fields = item.fields.slice();
+      if (!fields[0] && prev) fields[0] = prev.email; // keep the address the invite was sent to
+      const row = [new Date(), clean_(item.name)].concat(fields.map(clean_));
+      if (prev) {
+        sheet.getRange(prev.row, 1, 1, 7).setValues([row]);
+      } else {
+        newRows.push(row);
+        newNotes.push([tag]);
+      }
+    });
+    if (newRows.length) {
+      const start = sheet.getLastRow() + 1;
+      const missing = start + newRows.length - 1 - sheet.getMaxRows();
+      if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
+      sheet.getRange(start, 1, newRows.length, 7).setValues(newRows);
+      sheet.getRange(start, 2, newRows.length, 1).setNotes(newNotes);
+    }
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -120,7 +173,7 @@ function readRsvps_() {
   const range = tab_('rsvp').getDataRange();
   const notes = range.getNotes();
   return range.getDisplayValues()
-    .map((r, i) => ({row: i + 1, tag: notes[i][1] || '', answered: r[5] === 'Yes' || r[5] === 'No'}))
+    .map((r, i) => ({row: i + 1, tag: notes[i][1] || '', email: r[2], answered: r[5] === 'Yes' || r[5] === 'No'}))
     .filter(r => r.tag);
 }
 

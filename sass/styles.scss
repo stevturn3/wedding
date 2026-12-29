@@ -944,22 +944,87 @@ iframe#map-canvas {
   }
 }
 
-/* Guest popups */
+/* RSVP screen: one row per guest */
 #guest-modal {
-  .rsvp-form {
-    margin-top: 15px;
-  }
-  #guest-step, #guest-replied, #guests-note, #forward-form p {
+  .hint {
     font-size: 13px;
     line-height: 20px;
-    padding-bottom: 10px;
+    padding: 5px 0 10px;
   }
-  #forward-form {
-    margin-top: 25px;
+  .guest-row {
+    display: flex;
+    align-items: center;
+    padding: 10px 0;
+    border-top: solid 1px #e8e8e8;
+    text-align: left;
+
+    > * {
+      flex: 1 1 0;
+      min-width: 0;
+      margin-right: 10px;
+    }
+    > :last-child {
+      margin-right: 0;
+    }
+    > .guest-name, > [name=dietary], > [name=email], > .guest-spacer {
+      flex-grow: 1.3;
+    }
+  }
+  .guest-spacer {
+    padding: 0 10px;
+    border: solid 1px transparent;
+  }
+  .rsvp-btn {
+    width: 100%;
+    height: 50px;
+    border-radius: 5px;
+  }
+  .guest-name {
+    font-weight: 700;
+    word-wrap: break-word;
+
+    small {
+      display: block;
+      font-weight: 400;
+    }
+  }
+  .guest-field {
+    height: 42px;
+    padding: 0 10px;
+    border: solid 1px #ddd;
+    border-radius: 5px;
+    background-color: #fff;
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+  .extras {
     padding-top: 20px;
     border-top: solid 1px #e8e8e8;
+
+    .guest-field {
+      width: 260px;
+      max-width: 100%;
+    }
   }
-  #guest-alert {
-    margin-top: 15px;
+}
+@media (max-width: 767px) {
+  #guest-modal .guest-row {
+    flex-wrap: wrap;
+
+    > * {
+      flex: 1 1 100%;
+      margin: 0 0 8px;
+    }
+    > select {
+      flex: 1 1 40%;
+    }
+    > [name=reception] {
+      margin-right: 8px;
+    }
+    > .guest-spacer {
+      display: none;
+    }
   }
 }
