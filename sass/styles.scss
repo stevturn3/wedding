@@ -943,3 +943,23 @@ iframe#map-canvas {
     display: none;
   }
 }
+
+/* Guest popups */
+#guest-modal {
+  .rsvp-form {
+    margin-top: 15px;
+  }
+  #guest-step, #guest-replied, #guests-note, #forward-form p {
+    font-size: 13px;
+    line-height: 20px;
+    padding-bottom: 10px;
+  }
+  #forward-form {
+    margin-top: 25px;
+    padding-top: 20px;
+    border-top: solid 1px #e8e8e8;
+  }
+  #guest-alert {
+    margin-top: 15px;
+  }
+}

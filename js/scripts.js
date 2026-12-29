@@ -4,7 +4,7 @@
 // This is NOT the address of the Google Sheet itself.
 var RSVP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyP-6cLJb6Nc-QI881AaIVxOJlBIOyUi68cWHhD5nLNWSghAvYqz-dZuAhKL2uzUAm9OA/exec';
 
-// The invite code is checked by that script, not here, so it never appears in this public file.
+// That script (google-script/Code.gs) looks invites up in the private "guestlist" tab.
 
 $(document).ready(function () {
 
@@ -188,31 +188,119 @@ $(document).ready(function () {
 
 
     /********************** RSVP **********************/
+    var inviteKey = '', guests = [], current = 0;
+
+    // Sends one request to the Google script. onError gets a message to show the guest.
+    function callScript(data, onSuccess, onError) {
+        if (!RSVP_SCRIPT_URL) {
+            onError('RSVPs are not open yet.');
+            return;
+        }
+        $.post(RSVP_SCRIPT_URL, data)
+            .done(function (res) {
+                if (res && res.result === 'success') {
+                    onSuccess(res);
+                } else {
+                    onError((res && res.message) || 'Something went wrong. Please try again.');
+                }
+            })
+            .fail(function () {
+                onError('There is some issue with the server. Please try again.');
+            });
+    }
+
+    function showAlert(wrapper, type, msg) {
+        $(wrapper).html(alert_markup(type, '<span class="msg"></span>')).find('.msg').text(msg);
+    }
+
+    function setBusy(form, busy) {
+        $(form).find('button').prop('disabled', busy);
+    }
+
+    function showGuest() {
+        var guest = guests[current];
+        $('#guest-form')[0].reset();
+        $('#forward-form')[0].reset();
+        $('#guest-alert').html('');
+        $('#guest-step').text('Guest ' + (current + 1) + ' of ' + guests.length).toggle(guests.length > 1);
+        $('#guest-name, .guest-first').text(guest.name);
+        $('#guest-replied').toggle(guest.replied);
+        // The first guest is the person filling this in, so they give their own email
+        $('#guest-modal .only-you').toggle(current === 0);
+        $('#guest-email').prop('required', current === 0);
+        $('#forward-form').toggle(current !== 0);
+        $('#guest-modal').scrollTop(0);
+    }
+
+    function nextGuest() {
+        current++;
+        if (current < guests.length) {
+            showGuest();
+        } else {
+            $('#guest-modal').one('hidden.bs.modal', function () {
+                $('#rsvp-modal').modal('show');
+            }).modal('hide');
+        }
+    }
+
+    // Step 1: look up the invite, then open a popup for each guest on it (or only for onlyName)
+    function lookup(onlyName) {
+        var form = $('#rsvp-form');
+        inviteKey = $.trim($('#invite_key').val());
+        showAlert('#alert-wrapper', 'info', 'Just a sec! We are finding your invite.');
+        setBusy(form, true);
+        callScript({action: 'lookup', key: inviteKey}, function (res) {
+            setBusy(form, false);
+            $('#alert-wrapper').html('');
+            var only = $.grep(res.guests, function (g) {
+                return g.name === onlyName;
+            });
+            guests = only.length ? only : res.guests;
+            current = 0;
+            showGuest();
+            $('#guest-modal').modal('show');
+        }, function (msg) {
+            setBusy(form, false);
+            showAlert('#alert-wrapper', 'danger', msg);
+        });
+    }
+
     $('#rsvp-form').on('submit', function (e) {
         e.preventDefault();
-        var data = $(this).serialize();
-
-        $('#alert-wrapper').html(alert_markup('info', '<strong>Just a sec!</strong> We are saving your details.'));
-
-        if (!RSVP_SCRIPT_URL) {
-            $('#alert-wrapper').html(alert_markup('danger', '<strong>Sorry!</strong> RSVPs are not open yet.'));
-        } else {
-            $.post(RSVP_SCRIPT_URL, data)
-                .done(function (data) {
-                    console.log(data);
-                    if (data.result === "error") {
-                        $('#alert-wrapper').html(alert_markup('danger', data.message));
-                    } else {
-                        $('#alert-wrapper').html('');
-                        $('#rsvp-modal').modal('show');
-                    }
-                })
-                .fail(function (data) {
-                    console.log(data);
-                    $('#alert-wrapper').html(alert_markup('danger', '<strong>Sorry!</strong> There is some issue with the server. '));
-                });
-        }
+        lookup();
     });
+
+    // Step 2: save this guest's answer, or email them the invite
+    $('#guest-form, #forward-form').on('submit', function (e) {
+        e.preventDefault();
+        var forms = $('#guest-form, #forward-form');
+        var action = this.id === 'guest-form' ? 'rsvp' : 'forward';
+        var data = $(this).serialize() + '&' + $.param({action: action, key: inviteKey, guest: guests[current].name});
+        showAlert('#guest-alert', 'info', action === 'rsvp' ? 'Saving...' : 'Sending...');
+        setBusy(forms, true);
+        callScript(data, function () {
+            setBusy(forms, false);
+            nextGuest();
+        }, function (msg) {
+            setBusy(forms, false);
+            showAlert('#guest-alert', 'danger', msg);
+        });
+    });
+
+    // Links in emailed invites fill in the key and open only that guest's popup
+    function urlParam(name) {
+        var match = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search);
+        try {
+            return match ? decodeURIComponent(match[1]) : '';
+        } catch (err) {
+            return '';
+        }
+    }
+
+    if (urlParam('invite')) {
+        $('#invite_key').val(urlParam('invite'));
+        lookup(urlParam('guest'));
+    }
 
 });
 

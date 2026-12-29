@@ -358,6 +358,66 @@
         </div><!-- /.modal-dialog -->
     </div><!-- /.modal -->
 
+    <div id="guest-modal" class="modal fade" tabindex="-1" role="dialog" aria-labelledby="guest-name"
+         data-backdrop="static">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-body">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span>&times;</span>
+                    </button>
+                    <p id="guest-step"></p>
+                    <h3 id="guest-name"></h3>
+                    <p id="guest-replied">We already have an RSVP for this guest. Saving a new one will replace it.</p>
+                    <form id="guest-form" class="rsvp-form">
+                        <div class="form-input-group">
+                            <i class="fa fa-heart"></i><select name="wedding" aria-label="Wedding (2 PM)" required>
+                                <option value="" selected disabled>Wedding (2 PM)</option>
+                                <option value="Yes">Yes, attending</option>
+                                <option value="No">No, can't make it</option>
+                            </select><i class="fa fa-angle-down"></i>
+                        </div>
+                        <div class="form-input-group">
+                            <i class="fa fa-glass"></i><select name="reception" aria-label="Reception (4 PM)" required>
+                                <option value="" selected disabled>Reception (4 PM)</option>
+                                <option value="Yes">Yes, attending</option>
+                                <option value="No">No, can't make it</option>
+                            </select><i class="fa fa-angle-down"></i>
+                        </div>
+                        <div class="form-input-group">
+                            <i class="fa fa-cutlery"></i><input name="dietary" maxlength="500"
+                                                                aria-label="Dietary restrictions"
+                                                                placeholder="Dietary restrictions (optional)">
+                        </div>
+                        <div class="only-you">
+                            <div class="form-input-group">
+                                <i class="fa fa-envelope"></i><input type="email" name="email" id="guest-email"
+                                                                     aria-label="Your email"
+                                                                     placeholder="Your email">
+                            </div>
+                            <div class="form-input-group">
+                                <i class="fa fa-users"></i><input type="number" name="extras" min="0" max="4"
+                                                                  aria-label="Request additional guests"
+                                                                  aria-describedby="guests-note"
+                                                                  placeholder="Request additional guests*">
+                            </div>
+                            <p id="guests-note">*Guests in addition to those listed on your invite are not guaranteed due to venue space</p>
+                        </div>
+                        <button class="btn-fill rsvp-btn">Save RSVP</button>
+                    </form>
+                    <form id="forward-form" class="rsvp-form">
+                        <p>Or email the invite to <span class="guest-first"></span> to fill out:</p>
+                        <div class="form-input-group">
+                            <i class="fa fa-envelope"></i><input type="email" name="email" aria-label="Guest's email"
+                                                                 placeholder="Their email" required>
+                        </div>
+                        <button class="btn-fill rsvp-btn">Email the invite</button>
+                    </form>
+                    <div id="guest-alert"></div>
+                </div>
+            </div><!-- /.modal-content -->
+        </div><!-- /.modal-dialog -->
+    </div><!-- /.modal -->
+
     <div class="container">
         <div class="row">
             <div class="col-md-6 col-md-offset-3">
@@ -366,76 +426,16 @@
                 <form id="rsvp-form" class="rsvp-form"
                       action=""
                       method="POST">
-                    <div class="row">
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-envelope"></i><input type="email" name="email" class=""
-                                                                     placeholder="Your email"
-                                                                     required>
-                            </div>
-                        </div>
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-user"></i><input name="name" class=""
-                                                                 placeholder="Your name"
-                                                                 required>
-                            </div>
-                        </div>
+                    <div class="form-input-group">
+                        <i class="fa fa-key"></i><input name="key" id="invite_key" maxlength="200"
+                                                        aria-label="Invite key" autocomplete="off"
+                                                        autocapitalize="none" spellcheck="false"
+                                                        placeholder="firstname_lastname_number"
+                                                        required>
                     </div>
-                    <div class="row">
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-users"></i><input type="number" name="extras" class="" min="0"
-                                                                  max="4"
-                                                                  placeholder="Request additional guests*"
-                                                                  aria-describedby="guests-note"
-                                                                  required>
-                            </div>
-                        </div>
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-key"></i><input type="number" name="invite_code" id="invite_code"
-                                                                class="" min="0"
-                                                                placeholder="Invite code"
-                                                                required>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-heart"></i><select name="wedding" aria-label="Wedding (2 PM)" required>
-                                    <option value="" selected disabled>Wedding (2 PM)</option>
-                                    <option value="Yes">Yes, attending</option>
-                                    <option value="No">No, can't make it</option>
-                                </select><i class="fa fa-angle-down"></i>
-                            </div>
-                        </div>
-                        <div class="col-md-6 col-sm-6">
-                            <div class="form-input-group">
-                                <i class="fa fa-glass"></i><select name="reception" aria-label="Reception (4 PM)" required>
-                                    <option value="" selected disabled>Reception (4 PM)</option>
-                                    <option value="Yes">Yes, attending</option>
-                                    <option value="No">No, can't make it</option>
-                                </select><i class="fa fa-angle-down"></i>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="form-input-group">
-                                <i class="fa fa-cutlery"></i><input name="dietary" maxlength="500"
-                                                                    aria-label="Dietary restrictions"
-                                                                    placeholder="Dietary restrictions (optional)">
-                            </div>
-                        </div>
-                    </div>
-                    <p id="guests-note" style="font-size: 13px; line-height: 20px;">*Guests in addition to those listed on your invite are not guaranteed due to venue space</p>
-                    <div class="row">
-                        <div class="col-md-12" id="alert-wrapper"></div>
-                    </div>
+                    <div id="alert-wrapper"></div>
                     <button class="btn-fill rsvp-btn">
-                        Send RSVP
+                        Find my invite
                     </button>
                 </form>
             </div>
