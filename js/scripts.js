@@ -315,6 +315,7 @@ $(document).ready(function () {
                 showAlert('#not-sent', 'warning', "Your RSVP is saved, but we couldn't email the invite to " +
                     res.notSent.join(', ') + '. Please share your invite key with them instead.');
             }
+            $('#confirmed').toggle(!!res.confirmed);
             $('#guest-modal').one('hidden.bs.modal', function () {
                 $('#rsvp-modal').modal('show');
             }).modal('hide');

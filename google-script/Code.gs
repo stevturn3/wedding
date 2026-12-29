@@ -13,7 +13,7 @@
 
 const SITE_URL = 'https://stevturn3.github.io/wedding/';
 const COUPLE = 'Lorem & Ipsum';
-const MAX_EMAILS_PER_GUEST = 3; // emailed invites per guest, per 6 hours
+const MAX_EMAILS = 5; // per 6 hours: invites to each guest, and confirmations to each key owner
 const TEST_EMAIL = ''; // put your own address here to use sendTestEmail
 
 // Run this once from the editor. It checks your tabs and asks for the permissions the script needs.
@@ -76,6 +76,7 @@ function submit_(invite, p) {
   if (!Array.isArray(answers) || !answers.length) return fail_('Please fill in at least one guest.');
   const yesNo = v => v === 'Yes' || v === 'No';
   const seen = {}, saves = [], emails = [];
+  let ownerEmail = '';
 
   // Check everything first, so a mistake never leaves the RSVP half saved
   for (const a of answers) {
@@ -94,6 +95,7 @@ function submit_(invite, p) {
       if (contact ? !isEmail_(contact) : a.name === invite.guests[0]) {
         return fail_('Please enter a valid email address for ' + a.name + '.');
       }
+      if (a.name === invite.guests[0]) ownerEmail = contact;
       saves.push({name: a.name, isAnswer: true,
         fields: [contact, '', a.reception, a.wedding, String(a.dietary || '').slice(0, 500)]});
     }
@@ -113,31 +115,75 @@ function submit_(invite, p) {
     writeRsvps_(invite, invite.guests.map(name => ({name: name, isAnswer: false, onlyIfNew: true,
       fields: ['', '', 'No Response', 'No Response', '']})));
   }
-  return {result: 'success', notSent: notSent.map(m => m.name)};
+  // The RSVP is already saved, so a failed confirmation only leaves a note on the Email cell
+  const problem = ownerEmail && emailConfirmation_(invite, ownerEmail);
+  if (problem) {
+    const owner = readRsvps_().find(r => r.tag === tag_(invite, invite.guests[0]));
+    if (owner) tab_('rsvp').getRange(owner.row, 3).setNote('Confirmation not sent. ' + problem);
+  }
+  return {result: 'success', notSent: notSent.map(m => m.name), confirmed: !!ownerEmail && !problem};
 }
 
-// Returns '' if the email was sent, or the reason it wasn't
 function emailInvite_(invite, m) {
+  return sendEmail_('invite_' + invite.key + m.name, m.email, m.name + ', your invitation to ' + COUPLE + "'s wedding", [
+    'Hi ' + m.name + ',',
+    invite.guests[0] + ' passed along your invitation to ' + COUPLE + "'s wedding on Friday, August 20, 2027.",
+    'The ceremony is at 2 PM at Saint Gregory the Great Catholic Church in San Diego, followed by a 4 PM reception at Enchanted Hills Estate in Pala.',
+    'Please let us know if you can come:\n' + inviteLink_(invite, m.name),
+    'We hope to see you there!\n' + COUPLE
+  ]);
+}
+
+// Sends the key owner a summary of everyone on their invitation, as it now stands in the rsvp tab
+function emailConfirmation_(invite, email) {
+  const byTag = {};
+  readRsvps_().forEach(r => { byTag[r.tag] = r; });
+  const summary = invite.guests.map(name => {
+    const r = byTag[tag_(invite, name)];
+    if (!r || !r.answered) return name + ': ' + (r ? r.wedding : 'No Response');
+    return name + ': Wedding ' + r.wedding + ', Reception ' + r.reception + (r.dietary ? ', Dietary: ' + r.dietary : '');
+  });
+  return sendEmail_('confirm_' + invite.key, email, 'Your RSVP for ' + COUPLE + "'s wedding", [
+    'Hi ' + invite.guests[0] + ',',
+    'Thank you! We received your RSVP for Friday, August 20, 2027. Here is what we have:',
+    summary.join('\n'),
+    'If anything changes, you can update it here:\n' + inviteLink_(invite),
+    'Thank you,\n' + COUPLE
+  ]);
+}
+
+function inviteLink_(invite, name) {
+  return SITE_URL + '?invite=' + encodeURIComponent(invite.key) +
+    (name ? '&guest=' + encodeURIComponent(name) : '') + '#rsvp';
+}
+
+// Sends plain text plus a simple HTML version, which spam filters prefer.
+// Returns '' if the email was sent, or the reason it wasn't.
+function sendEmail_(limitKey, to, subject, paragraphs) {
   try {
     const cache = CacheService.getScriptCache();
-    const cacheKey = 'fwd_' + canon_(invite.key + m.name).slice(0, 200);
+    const cacheKey = canon_(limitKey).slice(0, 200);
     const count = Number(cache.get(cacheKey)) || 0;
-    if (count >= MAX_EMAILS_PER_GUEST) throw new Error('Limit reached for this guest');
+    if (count >= MAX_EMAILS) throw new Error('Too many emails for this guest. Try again in 6 hours.');
     MailApp.sendEmail({
-      to: m.email,
+      to: to,
       name: COUPLE,
-      subject: "You're invited: " + COUPLE + "'s wedding",
-      body: 'Hi ' + m.name + ',\n\n' +
-        invite.guests[0] + ' passed along your invitation to ' + COUPLE + "'s wedding on August 20, 2027.\n\n" +
-        'Please RSVP here:\n' + SITE_URL + '?invite=' + encodeURIComponent(invite.key) +
-        '&guest=' + encodeURIComponent(m.name) + '#rsvp\n'
+      subject: subject,
+      body: paragraphs.join('\n\n'),
+      htmlBody: paragraphs.map(t => '<p>' + escapeHtml_(t)
+        .replace(/https:\/\/\S+/g, url => url.startsWith(escapeHtml_(SITE_URL)) ? '<a href="' + url + '">' + url + '</a>' : url)
+        .replace(/\n/g, '<br>') + '</p>').join('')
     });
     cache.put(cacheKey, String(count + 1), 21600);
     return '';
   } catch (err) {
-    console.error('Email to ' + m.name + ' failed: ' + err);
+    console.error('Email failed: ' + err);
     return String(err);
   }
+}
+
+function escapeHtml_(v) {
+  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 // Each guest has one row. A new answer replaces the old one, but "Invite emailed" never replaces
@@ -183,7 +229,8 @@ function readRsvps_() {
   const range = tab_('rsvp').getDataRange();
   const notes = range.getNotes();
   return range.getDisplayValues()
-    .map((r, i) => ({row: i + 1, tag: notes[i][1] || '', email: r[2], answered: r[5] === 'Yes' || r[5] === 'No'}))
+    .map((r, i) => ({row: i + 1, tag: notes[i][1] || '', email: r[2], reception: r[4], wedding: r[5], dietary: r[6],
+      answered: r[5] === 'Yes' || r[5] === 'No'}))
     .filter(r => r.tag);
 }
 
