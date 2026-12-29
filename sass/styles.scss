@@ -966,13 +966,9 @@ iframe#map-canvas {
     > :last-child {
       margin-right: 0;
     }
-    > .guest-name, > [name=dietary], > [name=email], > .guest-spacer {
+    > .guest-name, > [name=dietary], > [name=email], > [name=contact] {
       flex-grow: 1.3;
     }
-  }
-  .guest-spacer {
-    padding: 0 10px;
-    border: solid 1px transparent;
   }
   .rsvp-btn {
     width: 100%;
@@ -999,14 +995,8 @@ iframe#map-canvas {
       opacity: 0.4;
     }
   }
-  .extras {
-    padding-top: 20px;
-    border-top: solid 1px #e8e8e8;
-
-    .guest-field {
-      width: 260px;
-      max-width: 100%;
-    }
+  #guest-alert {
+    margin-top: 10px;
   }
 }
 @media (max-width: 767px) {
@@ -1022,9 +1012,6 @@ iframe#map-canvas {
     }
     > [name=reception] {
       margin-right: 8px;
-    }
-    > .guest-spacer {
-      display: none;
     }
   }
 }

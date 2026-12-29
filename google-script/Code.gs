@@ -7,6 +7,7 @@
 //   The first name listed is treated as the person the key belongs to.
 // Tab "rsvp", one row per guest:
 //   Date | Name | Email | Additional Guests | Reception | Wedding | Dietary Restrictions
+//   (Additional Guests is no longer asked for. Keep the column; it stays blank.)
 //   Each Name cell gets a note saying which invitation it came from. The script uses the note to
 //   update that guest's row if they reply again, so please leave the notes in place.
 
@@ -68,7 +69,8 @@ function handle_(p) {
 }
 
 // p.answers is a JSON list with one entry per guest who was filled in:
-//   {name, reception, wedding, dietary, extras}  to save an answer, or  {name, email}  to email them the invite
+//   {name, reception, wedding, dietary, contact}  to save an answer (contact is their own email), or
+//   {name, email}  to email them the invite
 function submit_(invite, p) {
   const answers = JSON.parse(p.answers);
   if (!Array.isArray(answers) || !answers.length) return fail_('Please fill in at least one guest.');
@@ -88,17 +90,23 @@ function submit_(invite, p) {
       if (!yesNo(a.wedding) || !yesNo(a.reception)) {
         return fail_('Please answer both the reception and the wedding for ' + a.name + '.');
       }
-      const extras = Math.min(4, Math.max(0, parseInt(a.extras, 10) || 0));
+      const contact = String(a.contact || '').trim();
+      if (contact ? !isEmail_(contact) : a.name === invite.guests[0]) {
+        return fail_('Please enter a valid email address for ' + a.name + '.');
+      }
       saves.push({name: a.name, isAnswer: true,
-        fields: ['', extras, a.reception, a.wedding, String(a.dietary || '').slice(0, 500)]});
+        fields: [contact, '', a.reception, a.wedding, String(a.dietary || '').slice(0, 500)]});
     }
   }
 
   writeRsvps_(invite, saves);
-  const sent = [], notSent = [];
-  emails.forEach(m => (emailInvite_(invite, m) ? sent : notSent).push(m));
-  writeRsvps_(invite, sent.map(m => ({name: m.name, isAnswer: false,
-    fields: [m.email, '', 'Invite emailed', 'Invite emailed', '']})));
+  const notSent = [];
+  writeRsvps_(invite, emails.map(m => {
+    const problem = emailInvite_(invite, m);
+    if (problem) notSent.push(m);
+    const status = problem ? 'Email failed' : 'Invite emailed';
+    return {name: m.name, isAnswer: false, emailNote: problem, fields: [m.email, '', status, status, '']};
+  }));
 
   // When the key owner replies, list everyone else who has no row yet as "No Response"
   if (seen[invite.guests[0]]) {
@@ -108,6 +116,7 @@ function submit_(invite, p) {
   return {result: 'success', notSent: notSent.map(m => m.name)};
 }
 
+// Returns '' if the email was sent, or the reason it wasn't
 function emailInvite_(invite, m) {
   try {
     const cache = CacheService.getScriptCache();
@@ -124,15 +133,15 @@ function emailInvite_(invite, m) {
         '&guest=' + encodeURIComponent(m.name) + '#rsvp\n'
     });
     cache.put(cacheKey, String(count + 1), 21600);
-    return true;
+    return '';
   } catch (err) {
     console.error('Email to ' + m.name + ' failed: ' + err);
-    return false;
+    return String(err);
   }
 }
 
 // Each guest has one row. A new answer replaces the old one, but "Invite emailed" never replaces
-// an answer, and "No Response" never replaces anything.
+// an answer, and "No Response" never replaces anything. If an email failed, the reason is a note on the Email cell.
 function writeRsvps_(invite, items) {
   if (!items.length) return;
   const lock = LockService.getScriptLock();
@@ -151,9 +160,10 @@ function writeRsvps_(invite, items) {
       const row = [new Date(), clean_(item.name)].concat(fields.map(clean_));
       if (prev) {
         sheet.getRange(prev.row, 1, 1, 7).setValues([row]);
+        sheet.getRange(prev.row, 3).setNote(item.emailNote || '');
       } else {
         newRows.push(row);
-        newNotes.push([tag]);
+        newNotes.push([tag, item.emailNote || '']);
       }
     });
     if (newRows.length) {
@@ -161,7 +171,7 @@ function writeRsvps_(invite, items) {
       const missing = start + newRows.length - 1 - sheet.getMaxRows();
       if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
       sheet.getRange(start, 1, newRows.length, 7).setValues(newRows);
-      sheet.getRange(start, 2, newRows.length, 1).setNotes(newNotes);
+      sheet.getRange(start, 2, newRows.length, 2).setNotes(newNotes);
     }
     SpreadsheetApp.flush();
   } finally {

@@ -238,7 +238,8 @@ $(document).ready(function () {
             $('<input class="guest-field" name="dietary" maxlength="500" placeholder="Dietary restrictions">')
                 .attr('aria-label', 'Dietary restrictions for ' + guest.name));
         if (isYou) {
-            row.append('<div class="guest-spacer">');
+            row.append($('<input class="guest-field" type="email" name="contact" placeholder="Your email *" required>')
+                .attr('aria-label', 'Your email'));
         } else {
             row.append($('<input class="guest-field" type="email" name="email" placeholder="Or email them">')
                 .attr('aria-label', 'Email the invite to ' + guest.name));
@@ -290,18 +291,15 @@ $(document).ready(function () {
     $('#guest-form').on('submit', function (e) {
         e.preventDefault();
         var form = $(this), answers = [];
-        $('#guest-rows .guest-row').each(function (i) {
+        $('#guest-rows .guest-row').each(function () {
             var row = $(this), answer = {name: row.data('name')};
             var email = $.trim(row.find('[name=email]').val());
             if (email) {
                 answer.email = email;
             } else if (row.find('[name=wedding]').val()) {
-                $.each(['reception', 'wedding', 'dietary'], function (_, field) {
+                $.each(['reception', 'wedding', 'dietary', 'contact'], function (_, field) {
                     answer[field] = row.find('[name=' + field + ']').val();
                 });
-                if (i === 0) {
-                    answer.extras = form.find('[name=extras]').val();
-                }
             } else {
                 return;
             }
